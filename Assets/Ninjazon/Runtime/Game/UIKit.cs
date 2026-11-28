@@ -160,6 +160,9 @@ namespace Ninjazon.Game
     {
         public static GameAudio Audio;
 
+        /// <summary>Phones have no keyboard: key names are only shown on desktop.</summary>
+        public static bool ShowKeys => !Application.isMobilePlatform;
+
         public static Canvas CreateCanvas(Transform parent, string name, int order)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));

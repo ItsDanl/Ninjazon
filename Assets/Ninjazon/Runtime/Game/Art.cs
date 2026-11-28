@@ -37,8 +37,9 @@ namespace Ninjazon.Game
     /// </summary>
     public static class Art
     {
-        // Pixels-per-unit for world art: 110 pixels of art = 1 Unity unit.
-        public const float WorldPpu = 110f;
+        // World pixel scale: 25 art pixels = 1 Unity unit (the Warped City art, the runner,
+        // the rooftop). gen_assets.py draws at the same scale (PIXEL_PPU).
+        public const float PixelPpu = 25f;
 
         private static readonly Dictionary<string, Sprite> Cache = new();
         private static readonly Dictionary<string, Texture2D> Textures = new();
@@ -96,38 +97,14 @@ namespace Ninjazon.Game
             return s;
         }
 
-        // ------------------------------------------------------------ atlas --
-        public enum AtlasItem { Barricade, Laser, Crate, Drone, Chip, Credit, Jammer }
-
-        private static readonly Rect[] AtlasRects =
-        {
-            new(0f, 210f, 315f, 280f),
-            new(330f, 210f, 330f, 330f),
-            new(670f, 210f, 380f, 280f),
-            new(1050f, 200f, 360f, 420f),
-            new(1390f, 210f, 220f, 280f),
-            new(1600f, 220f, 230f, 250f),
-            new(1840f, 210f, 200f, 390f),
-        };
-
-        public static Sprite Atlas(AtlasItem item, Vector2 pivot, float ppu)
-        {
-            var key = $"atlas|{item}|{pivot.x:0.##}|{pivot.y:0.##}|{ppu}";
-            if (Cache.TryGetValue(key, out var s) && s != null) return s;
-            var tex = Texture("Art/atlas");
-            s = Slice(tex, AtlasRects[(int)item], pivot, ppu, "atlas_" + item);
-            Cache[key] = s;
-            return s;
-        }
-
         // ------------------------------------------------------------ fonts --
         public static TMP_FontAsset Font(bool isBold)
         {
             if (isBold && bold != null) return bold;
             if (!isBold && regular != null) return regular;
-            // Two type tiers: chunky Silkscreen for titles, numbers and buttons (bold);
-            // the narrower Pixelify Sans for body text, descriptions and stats.
-            var source = Resources.Load<Font>(isBold ? "NZ/Fonts/Silkscreen-Bold" : "NZ/Fonts/PixelifySans");
+            // Two type tiers: the arcade Press Start 2P for titles, numbers and buttons (bold);
+            // the tall, narrow VT323 for body text, descriptions and stats.
+            var source = Resources.Load<Font>(isBold ? "NZ/Fonts/PressStart2P-Regular" : "NZ/Fonts/VT323-Regular");
             TMP_FontAsset asset = null;
             if (source != null)
             {
@@ -140,6 +117,14 @@ namespace Ninjazon.Game
             {
                 Debug.LogWarning("[Ninjazon] Custom font unavailable, using TMP default.");
                 asset = TMP_Settings.defaultFontAsset;
+            }
+            if (asset != TMP_Settings.defaultFontAsset)
+            {
+                // Match cap heights to the sizes the layouts were designed for: Press Start 2P's
+                // capitals fill the whole em (scale down), VT323's are small (scale up).
+                var face = asset.faceInfo;
+                face.scale = isBold ? 0.8f : 1.35f;
+                asset.faceInfo = face;
             }
             if (isBold) bold = asset; else regular = asset;
             return asset;
@@ -176,8 +161,8 @@ namespace Ninjazon.Game
         private static readonly Dictionary<int, Texture2D> RunnerVariants = new();
 
         /// <summary>
-        /// Returns the runner sheet with the cyan scarf/trim recoloured to
-        /// `target`. Used by the cosmetic trails in the shop.
+        /// Returns the runner sheet with his blue hair recoloured to `target`.
+        /// Used by the cosmetic trails in the shop.
         /// </summary>
         public static Texture2D RunnerSheet(Color target, bool isDefault)
         {
@@ -193,8 +178,8 @@ namespace Ninjazon.Game
                 var p = pixels[i];
                 if (p.a < 10) continue;
                 Color.RGBToHSV(p, out var h, out var s, out var v);
-                // The scarf and neon trims are bright cyan/blue (hue ~170-220 degrees).
-                if (h < 0.47f || h > 0.61f || s < 0.35f || v < 0.45f) continue;
+                // His hair is the only saturated, bright blue in the sheet (hue ~200-235 degrees).
+                if (h < 0.55f || h > 0.65f || s < 0.5f || v < 0.6f) continue;
                 var outColor = Color.HSVToRGB(targetHue, Mathf.Clamp01(s * Mathf.Lerp(0.4f, 1.1f, targetSat)), v);
                 pixels[i] = new Color32((byte)(outColor.r * 255), (byte)(outColor.g * 255), (byte)(outColor.b * 255), p.a);
             }

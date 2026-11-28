@@ -28,7 +28,6 @@ namespace Ninjazon.Game
         private const float DashTime = 0.3f;
         private const float CoyoteTime = 0.1f;
         private const float BufferTime = 0.13f;
-        private const float Ppu = 88f; // runner art scale: lower = bigger hero (he must read clearly at speed)
 
         public float HomeX { get; private set; } = -5.5f;
 
@@ -49,6 +48,12 @@ namespace Ninjazon.Game
         }
         public float X => HomeX + dashOffset;
         public float FeetY { get; private set; }
+
+        /// <summary>
+        /// World position at the runner's feet. FeetY is in front-lane space (like every
+        /// entity's y), so effects must add the lane's height or they land in the front lane.
+        /// </summary>
+        private Vector3 Feet(float dx, float dy) => new(X + dx, FeetY + World.LaneY(LaneVisual) + dy, 0f);
         public float VelocityY { get; private set; }
         public bool Grounded { get; private set; }
         public bool IsSliding => slideTimer > 0f;
@@ -69,7 +74,7 @@ namespace Ninjazon.Game
         private SpriteRenderer shieldGlow;
         private SpriteRenderer shadow;
         private Fx fx;
-        private Sprite[] idle, run, jump, slide, hit, capture;
+        private Sprite[] idle, run, jump, flip, slide, hit, capture;
         private Pose pose = Pose.Idle;
         private float frameClock;
         private float slideTimer;
@@ -109,28 +114,27 @@ namespace Ninjazon.Game
             return sr;
         }
 
-        /// <summary>Cuts the animation frames out of the runner sprite sheet.</summary>
+        /// <summary>
+        /// Cuts the animation frames out of the runner sheet: a row of 80x80 cells built by
+        /// gen_assets.py (RUNNER_CELLS) from the Warped City 2 punk. Every cell shares the same
+        /// frame of reference (feet on the bottom row), so one pivot keeps him steady.
+        /// </summary>
         public void SetSheet(Texture2D sheet)
         {
-            Sprite F(float x, float y, float w, float h, float pivotX = -1f)
+            Sprite F(int cell) => Art.Slice(sheet, new Rect(cell * 80, 0, 80, 80), new Vector2(0.5f, 0f), Art.PixelPpu, "runner");
+            Sprite[] Cells(int first, int count)
             {
-                var px = pivotX < 0 ? 0.5f : pivotX / w;
-                return Art.Slice(sheet, new Rect(x, y, w, h), new Vector2(px, 0f), Ppu, "runner");
+                var frames = new Sprite[count];
+                for (var i = 0; i < count; i++) frames[i] = F(first + i);
+                return frames;
             }
-            // The frames sit at uneven offsets inside their cells, so each frame's pivot is the
-            // x of the character's HEAD in that cell (measured from the sheet). Anchoring on the
-            // head keeps him steady; a shared pivot made him lurch ~20px back and forth.
-            idle = new[] { F(18, 858, 180, 228, 111f), F(225, 858, 180, 228, 99f), F(430, 858, 180, 228, 81f) };
-            run = new[]
-            {
-                F(18, 662, 190, 195, 120f), F(210, 662, 190, 195, 109f), F(400, 662, 190, 195, 115f),
-                F(590, 662, 200, 195, 123f), F(800, 662, 200, 195, 122f), F(1010, 662, 200, 195, 129f),
-                F(1225, 662, 205, 195, 114f)
-            };
-            jump = new[] { F(18, 481, 200, 180, 120f), F(215, 481, 200, 180, 97f), F(415, 481, 205, 180, 85f) };
-            slide = new[] { F(18, 356, 205, 124, 110f), F(225, 356, 225, 124, 110f), F(445, 356, 225, 124, 113f), F(665, 356, 225, 124, 82f) };
-            hit = new[] { F(18, 226, 205, 129, 110f), F(225, 226, 205, 129, 91f), F(430, 226, 205, 129, 137f) };
-            capture = new[] { F(18, 0, 205, 225), F(225, 0, 205, 225), F(430, 0, 205, 225), F(625, 0, 205, 225) };
+            idle = Cells(0, 4);
+            run = Cells(4, 8);
+            jump = Cells(12, 3);   // rise, apex, fall
+            flip = Cells(15, 4);   // double-jump roll
+            slide = Cells(19, 4);
+            hit = Cells(23, 1);
+            capture = new[] { F(23), F(18) };
             body.sprite = idle[0];
         }
 
@@ -195,12 +199,12 @@ namespace Ninjazon.Game
             if (isDouble)
             {
                 spin = 360f;
-                fx.Ring(new Vector3(X, FeetY + 0.2f), TrailColor, 2.2f, 0.3f);
+                fx.Ring(Feet(0f, 0.2f), TrailColor, 2.2f, 0.3f);
                 OnMove?.Invoke("double_jump");
             }
             else
             {
-                fx.Puff(new Vector3(X - 0.2f, FeetY + 0.1f), new Color(0.45f, 0.4f, 0.75f, 0.35f), 4, runSpeed);
+                fx.Puff(Feet(-0.2f, 0.1f), new Color(0.45f, 0.4f, 0.75f, 0.35f), 4, runSpeed);
                 OnMove?.Invoke("jump");
             }
         }
@@ -336,11 +340,11 @@ namespace Ninjazon.Game
             JumpsUsed = 0;
             spin = 0f;
             squash = impact > 20f ? 0.9f : 0.95f;
-            fx.Puff(new Vector3(X, FeetY + 0.05f), new Color(0.5f, 0.45f, 0.8f, 0.4f), impact > 20f ? 7 : 4, runSpeed);
+            fx.Puff(Feet(0f, 0.05f), new Color(0.75f, 0.8f, 1f, 0.9f), impact > 20f ? 10 : 6, runSpeed);
             if (impact > 22f)
             {
                 fx.Kick(Vector2.down, 0.4f);
-                fx.Flipbook("burst", new Vector3(X, FeetY), TrailColor, 2.2f, 0.3f, 42, true, Vector3.left * runSpeed);
+                fx.Flipbook("burst", Feet(0f, 0f), TrailColor, 2.2f, 0.3f, 42, true, Vector3.left * runSpeed);
             }
             OnMove?.Invoke("land");
             if (slideQueued)
@@ -394,7 +398,13 @@ namespace Ninjazon.Game
             }
 
             int frame;
-            if (pose == Pose.Jump)
+            if (pose == Pose.Jump && spin > 0f)
+            {
+                // Double jump: play the roll frames across the flip (spin counts 360 -> 0).
+                clip = flip;
+                frame = Mathf.Min(flip.Length - 1, (int)((1f - spin / 360f) * flip.Length));
+            }
+            else if (pose == Pose.Jump)
                 frame = VelocityY > 6f ? 0 : VelocityY > -4f ? 1 : 2;
             else
             {
@@ -403,23 +413,10 @@ namespace Ninjazon.Game
             }
             body.sprite = clip[frame];
 
-            // Double-jump front flip. The angle counts down 360 -> 0, which turns
-            // clockwise (forwards for a runner facing right).
-            if (spin > 0f)
-            {
-                spin = Mathf.Max(0f, spin - dt * 1150f);
-                var r = Quaternion.Euler(0, 0, spin);
-                body.transform.localRotation = r;
-                // Rotate around the body's middle (about 1.1 units up at the current art scale) instead of the feet.
-                var centre = new Vector3(0f, 1.1f, 0f);
-                body.transform.localPosition = centre - r * centre;
-            }
-            else
-            {
-                // Slight lean while switching lanes.
-                body.transform.localRotation = Quaternion.Euler(0f, 0f, laneTilt * 7f);
-                body.transform.localPosition = Vector3.zero;
-            }
+            // The flip is drawn by the roll frames above; spin is just its countdown.
+            if (spin > 0f) spin = Mathf.Max(0f, spin - dt * 1150f);
+            // Slight lean while switching lanes.
+            body.transform.localRotation = Quaternion.Euler(0f, 0f, laneTilt * 7f);
 
             // Squash & stretch: brief, subtle, eases back to 1.
             squash = Mathf.Lerp(squash, 1f, 1f - Mathf.Exp(-14f * dt));
@@ -427,7 +424,7 @@ namespace Ninjazon.Game
 
             // Invulnerability blink.
             var visible = Invulnerable <= 0f || Mathf.Repeat(Time.unscaledTime * 14f, 1f) > 0.35f;
-            body.color = visible ? Color.white : new Color(1f, 0.6f, 0.7f, 0.35f);
+            body.color = visible ? World.LaneTint(LaneVisual) : new Color(1f, 0.6f, 0.7f, 0.35f);
 
             // Ground shadow shrinks as you go higher.
             shadow.gameObject.SetActive(pose != Pose.Capture);
@@ -448,7 +445,12 @@ namespace Ninjazon.Game
                 {
                     // One small splash per footfall on the wet roof.
                     dustClock = 0.2f;
-                    fx.Flipbook("splash", new Vector3(X - 0.15f, FeetY + 0.02f), new Color(0.6f, 0.6f, 0.95f, 0.55f), 0.7f, 0.25f, 17, true,
+                    // The trail you bought in the shop: pixel streaks flicking off behind you.
+                    // A horizontal ribbon at waist height, tapering and fading away behind him.
+                    for (var k = 0; k < 6; k++)
+                        fx.Spawn("FX/pixel", Feet(-0.35f - k * 0.22f, 1.05f), new Vector3(-runSpeed * 0.4f, 0f), 0.25f,
+                            0.18f - k * 0.025f, 0.03f, TrailColor.WithAlpha(1f - k * 0.15f), 0f, 0f, 19, 0f, false);
+                    fx.Flipbook("splash", Feet(-0.15f, 0.02f), new Color(0.6f, 0.6f, 0.95f, 0.55f), 0.7f, 0.25f, 17, true,
                         Vector3.left * runSpeed);
                 }
             }

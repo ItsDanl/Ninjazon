@@ -195,7 +195,7 @@ namespace Ninjazon.Game
 
         /// <summary>Expanding pixel shock ring.</summary>
         public void Ring(Vector3 at, Color c, float size, float life = 0.35f)
-            => Flipbook("pop", at, c, size, life);
+            => Flipbook("pop", at, c.WithAlpha(0.8f), size * 0.55f, life); // the pop frames fill ~80% of their cell
 
         /// <summary>
         /// Splash on the wet roof plus a few flicked droplets. groundSpeed = how fast the

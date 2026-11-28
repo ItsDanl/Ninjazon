@@ -33,6 +33,8 @@ namespace Ninjazon.Game
 
         public Hud(Transform parent, System.Action onPause) : base(parent, "HUD")
         {
+            // Keep corner widgets clear of phone notches / rounded corners.
+            Root.gameObject.AddComponent<Ninjazon.Runtime.UI.SafeAreaFitter>();
             // --- top-left: trace shields + distance
             pips = UI.Pips(Root, 5, 50f, 10f, Palette.Cyan, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(48f, -42f));
             distance = UI.Label(Root, "0 M", 34f, Palette.Text, false, TextAlignmentOptions.Left,
@@ -51,21 +53,18 @@ namespace Ninjazon.Game
             credits = UI.CreditPill(Root, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-150f, -36f), 210f);
             UI.IconButton(Root, "pause", Palette.Cyan, new Vector2(1f, 1f), new Vector2(-74f, -78f), 96f, onPause);
 
-            // --- bottom-right: dash meter
-            var dash = UI.Rect(Root, "Dash", new Vector2(1f, 0f), new Vector2(0.5f, 0.5f), new Vector2(-130f, 165f), new Vector2(150f, 150f));
+            // --- bottom-right: dash meter. A pixel panel that fills bottom-to-top as the dash
+            // recharges; kept low in the corner so it never covers the front lane.
+            var dash = UI.Rect(Root, "Dash", new Vector2(1f, 0f), new Vector2(0.5f, 0.5f), new Vector2(-110f, 118f), new Vector2(128f, 128f));
             dashGlow = UI.Image(dash, "Glow", Art.Get("FX/glow"), Palette.Cyan.WithAlpha(0.5f));
-            dashGlow.rectTransform.sizeDelta = new Vector2(260f, 260f);
-            var disc = UI.Image(dash, "Disc", Art.Get("UI/disc_smooth"), new Color(0.05f, 0.04f, 0.13f, 0.85f));
-            UI.Fill(disc.rectTransform);
-            var ringBack = UI.Image(dash, "RingBack", Art.Get("UI/ring_smooth"), Palette.Cyan.WithAlpha(0.18f));
-            UI.Fill(ringBack.rectTransform);
-            dashRing = UI.Image(dash, "Ring", Art.Get("UI/ring_smooth"), Palette.Cyan);
-            UI.Fill(dashRing.rectTransform);
+            dashGlow.rectTransform.sizeDelta = new Vector2(210f, 210f);
+            UI.Decorate(dash, Palette.Cyan, Palette.Panel, false);
+            dashRing = UI.Image(dash, "Charge", Art.Get("FX/pixel", 4f), Palette.Cyan.WithAlpha(0.35f));
+            UI.Fill(dashRing.rectTransform, 12f);
             dashRing.type = Image.Type.Filled;
-            dashRing.fillMethod = Image.FillMethod.Radial360;
-            dashRing.fillOrigin = (int)Image.Origin360.Top;
-            dashRing.fillClockwise = true;
-            dashIcon = UI.Icon(dash, "dash", Palette.Cyan, 70f);
+            dashRing.fillMethod = Image.FillMethod.Vertical;
+            dashRing.fillOrigin = (int)Image.OriginVertical.Bottom;
+            dashIcon = UI.Icon(dash, "dash", Palette.Cyan, 64f);
             dashLabel = UI.Label(dash, "DASH", 24f, Palette.Cyan, true, TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -4f), new Vector2(200f, 34f));
 
@@ -110,7 +109,7 @@ namespace Ninjazon.Game
             UI.Fill(t.rectTransform);
             t.rectTransform.offsetMin = new Vector2(84f, 0f);
             t.rectTransform.offsetMax = new Vector2(-90f, 0f);
-            var k = UI.Label(chip, key, 18f, Palette.Muted, false, TextAlignmentOptions.Center, false);
+            var k = UI.Label(chip, UI.ShowKeys ? key : "", 18f, Palette.Muted, false, TextAlignmentOptions.Center, false);
             k.rectTransform.anchorMin = k.rectTransform.anchorMax = new Vector2(1f, 0.5f);
             k.rectTransform.pivot = new Vector2(1f, 0.5f);
             k.rectTransform.anchoredPosition = new Vector2(-14f, 0f);
@@ -226,6 +225,7 @@ namespace Ninjazon.Game
 
         public MenuScreen(Transform parent, GameDirector d) : base(parent, "Menu")
         {
+            Root.gameObject.AddComponent<Ninjazon.Runtime.UI.SafeAreaFitter>();
             var col = UI.Rect(Root, "Column", new Vector2(0.6f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 20f), new Vector2(1100f, 1000f));
 
             logoGhost = UI.Label(col, "NINJAZON", 150f, Palette.Magenta.WithAlpha(0.85f), true, TextAlignmentOptions.Center,
@@ -379,7 +379,7 @@ namespace Ninjazon.Game
                 var level = d.Profile.Level(id);
                 var max = Upgrades.MaxLevel(id);
                 desc.text = level < max ? $"{Upgrades.Describe(id, level)}  >  <color=#FFB020>{Upgrades.Describe(id, level + 1)}</color>" : Upgrades.Describe(id, level);
-                for (var i = 0; i < pips.Length; i++) pips[i].color = i < level ? Palette.Amber : Palette.Amber.WithAlpha(0.08f);
+                for (var i = 0; i < pips.Length; i++) pips[i].color = i < level ? Palette.Amber : Palette.Ink; // empty pips read as hollow slots
                 if (level >= max)
                 {
                     buy.label.text = "MAXED";
@@ -415,11 +415,12 @@ namespace Ninjazon.Game
                 streak.rectTransform.sizeDelta = new Vector2(120f - s * 30f, 10f);
             }
             var sheet = Art.RunnerSheet(color, i == 0);
-            var preview = UI.Image(card, "Preview", Art.Slice(sheet, new UnityEngine.Rect(400, 662, 190, 195), new Vector2(0.5f, 0.5f), 100f, "preview"), Color.white);
-            preview.rectTransform.anchoredPosition = new Vector2(10f, 46f);
-            preview.rectTransform.sizeDelta = new Vector2(164f, 168f);
-            UI.Label(card, Trails.Names[i], 26f, color, true, TextAlignmentOptions.Center,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(300f, 40f));
+            // Run cell 2 of the runner sheet (see Runner.SetSheet for the layout).
+            var preview = UI.Image(card, "Preview", Art.Slice(sheet, new UnityEngine.Rect(6 * 80, 0, 80, 80), new Vector2(0.5f, 0.5f), 100f, "preview"), Color.white);
+            preview.rectTransform.anchoredPosition = new Vector2(10f, 58f);
+            preview.rectTransform.sizeDelta = new Vector2(170f, 170f); // feet stay clear of the name below
+            UI.Label(card, Trails.Names[i], 24f, color, true, TextAlignmentOptions.Center,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 88f), new Vector2(300f, 40f));
             UI.NeonButton btn = null;
             btn = UI.Button(card, "0", "coin", color, new Vector2(0.5f, 0f), new Vector2(0f, 48f), new Vector2(250f, 70f), () =>
             {
@@ -641,10 +642,12 @@ namespace Ninjazon.Game
 
         public ContinueScreen(Transform parent, GameDirector d) : base(parent, "Continue")
         {
-            var dim = UI.Image(Root, "Dim", Art.Get("FX/pixel", 4f), Palette.Ink.WithAlpha(0.55f));
+            var dim = UI.Image(Root, "Dim", Art.Get("FX/pixel", 4f), Palette.Ink.WithAlpha(0.72f));
             UI.Fill(dim.rectTransform);
             dim.raycastTarget = true;
-            UI.Label(Root, "TRACE LOCKED", 110f, Palette.Magenta, true, TextAlignmentOptions.Center,
+            // One framed panel holds the whole offer, like the results screen.
+            UI.Panel(Root, "Panel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -40f), new Vector2(1180f, 820f), Palette.Magenta);
+            UI.Label(Root, "TRACE LOCKED", 96f, Palette.Magenta, true, TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 270f), new Vector2(1600f, 130f));
             var ringRoot = UI.Rect(Root, "Timer", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 10f), new Vector2(190f, 190f));
             var back = UI.Image(ringRoot, "Back", Art.Get("UI/ring_smooth"), Palette.Mint.WithAlpha(0.15f));
@@ -769,13 +772,16 @@ namespace Ninjazon.Game
         {
             var vignette = UI.Image(Root, "Vignette", Art.Get("FX/vignette"), new Color(1f, 1f, 1f, 0.9f));
             UI.Fill(vignette.rectTransform);
-            var card = UI.Panel(Root, "Card", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(160f, 160f), new Vector2(760f, 220f), Palette.Cyan,
+            // High up, so it never covers the lanes it is teaching about.
+            var card = UI.Panel(Root, "Card", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(160f, 330f), new Vector2(760f, 200f), Palette.Cyan,
                 new Color(0.05f, 0.04f, 0.13f, 0.92f));
             title = UI.Label(card, "", 60f, Palette.Cyan, true, TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 30f), new Vector2(740f, 80f));
             sub = UI.Label(card, "", 28f, Palette.Text, false, TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -45f), new Vector2(740f, 44f));
-            hand = UI.Icon(Root, "hand", Color.white, 150f);
+            // A pulsing touch ring shows where/how to touch (not a desktop cursor).
+            hand = UI.Image(Root, "Touch", Art.Get("UI/circle_frame"), Palette.Cyan);
+            hand.rectTransform.sizeDelta = new Vector2(120f, 120f);
             hand.rectTransform.anchorMin = hand.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             arrow = UI.Icon(Root, "arrow_up", Palette.Cyan, 110f);
             arrow.rectTransform.anchorMin = arrow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
@@ -783,20 +789,37 @@ namespace Ninjazon.Game
 
         private bool laneDown;
 
-        public void Present(Prompt p, bool down = true)
+        /// <param name="gap">The prompt is for the end of a roof (a gap), not an obstacle.</param>
+        public void Present(Prompt p, bool down = true, bool gap = false)
         {
             prompt = p;
             laneDown = down;
+            // The sub-line teaches the floor marks under hazards: amber = jump it, red = leave the lane.
+            string key;
             switch (p)
             {
-                case Prompt.Jump: title.text = "TAP TO JUMP"; sub.text = "clear barricades and gaps  //  SPACE"; break;
+                case Prompt.Jump:
+                    title.text = "TAP TO JUMP";
+                    sub.text = gap ? "jump before the roof ends" : "<color=#FFB020>amber</color> floor mark = jump over it";
+                    key = "SPACE";
+                    break;
                 case Prompt.Lane:
                     title.text = down ? "SWIPE DOWN" : "SWIPE UP";
-                    sub.text = down ? "change lane to dodge  //  S or DOWN" : "change lane to dodge  //  W or UP";
+                    sub.text = "<color=#FF3B4E>red</color> floor mark = change lanes";
+                    key = down ? "S" : "W";
                     break;
-                case Prompt.Dash: title.text = "SWIPE RIGHT"; sub.text = "dash-slice through drones  //  D"; break;
-                case Prompt.DoubleJump: title.text = "TAP AGAIN!"; sub.text = "double jump in mid-air"; break;
+                case Prompt.Dash:
+                    title.text = "SWIPE RIGHT";
+                    sub.text = "dash straight through drones";
+                    key = "D";
+                    break;
+                default:
+                    title.text = "TAP AGAIN!";
+                    sub.text = "double jump across wide gaps";
+                    key = "SPACE";
+                    break;
             }
+            if (UI.ShowKeys) sub.text += $"   <color=#8C93C4>[{key}]</color>";
             Show();
         }
 
@@ -807,6 +830,7 @@ namespace Ninjazon.Game
             var center = new Vector2(160f, -110f);
             var hrt = hand.rectTransform;
             var art = arrow.rectTransform;
+            hrt.localScale = Vector3.one;
             switch (prompt)
             {
                 case Prompt.Lane:
@@ -821,14 +845,13 @@ namespace Ninjazon.Game
                     art.localRotation = Quaternion.Euler(0, 0, -90f);
                     break;
                 default:
-                    var press = t < 0.25f ? 1f - t / 0.25f : 0f;
-                    hrt.anchoredPosition = center + new Vector2(0f, -press * 18f);
-                    hrt.localScale = Vector3.one * (1f - press * 0.12f);
+                    hrt.anchoredPosition = center;
+                    hrt.localScale = Vector3.one * (0.7f + t * 0.6f); // tap ripple: grows and fades
                     art.anchoredPosition = center + new Vector2(130f, 40f + Tw.Evaluate(Ease.OutCubic, t) * 40f);
                     art.localRotation = Quaternion.identity;
                     break;
             }
-            hand.color = Color.white.WithAlpha(0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 8f));
+            hand.color = Palette.Cyan.WithAlpha(prompt == Prompt.Lane || prompt == Prompt.Dash ? 0.9f : 1f - t);
         }
     }
 }

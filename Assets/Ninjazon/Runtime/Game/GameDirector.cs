@@ -63,7 +63,7 @@ namespace Ninjazon.Game
         private float RunnerY => runner.transform.position.y;
         private Prompt activePrompt;
         private float dyingTimer, continueTimer;
-        private float camY, camZoom;
+        private float camX, camY, camZoom;
         private float speedLineClock;
         private float hintsTimer;
         private float missionCheckClock;
@@ -159,7 +159,7 @@ namespace Ninjazon.Game
             runner.ResetTo(StartTop);
             speed = 0f;
             timeScale = targetTimeScale = 1f;
-            camY = 0f;
+            camX = camY = 0f;
             camZoom = BaseOrtho;
             cam.orthographicSize = BaseOrtho;
             fx.SetCameraBase(new Vector3(0f, 0f, -10f));
@@ -370,6 +370,7 @@ namespace Ninjazon.Game
                     runner.Simulate(udt, speed, groundFn);
                     runner.Animate(udt);
                     runner.UpdateShadow(groundFn(runner.X, runner.FeetY + 0.01f));
+                    if (state == State.Menu) TickMenuCamera(udt);
                     fx.Tick(udt, udt);
                     break;
             }
@@ -385,6 +386,21 @@ namespace Ninjazon.Game
                 case State.Results: GoToMenu(); break;
                 case State.Continue: DeclineContinue(); break;
             }
+        }
+
+        /// <summary>
+        /// Menu: a close-up hero shot. The runner stands big at ~25% from the left while the
+        /// menu fills the right; starting a run eases the camera back out (see Simulate).
+        /// </summary>
+        private void TickMenuCamera(float udt)
+        {
+            var k = 1f - Mathf.Exp(-4f * udt);
+            var zoom = BaseOrtho * 0.56f;
+            camZoom = Mathf.Lerp(camZoom, zoom, k);
+            camX = Mathf.Lerp(camX, runner.X + zoom * cam.aspect * 0.5f, k);
+            camY = Mathf.Lerp(camY, runner.FeetY + World.LaneY(runner.Lane) + zoom * 0.55f, k);
+            cam.orthographicSize = camZoom;
+            fx.SetCameraBase(new Vector3(camX, camY, -10f));
         }
 
         private void UpdateCameraLayout()
@@ -466,7 +482,8 @@ namespace Ninjazon.Game
             var zoom = BaseOrtho + Mathf.InverseLerp(8.5f, 16f, speed) * 0.35f - (runner.IsDashing ? 0.25f : 0f);
             camZoom = Mathf.Lerp(camZoom <= 0f ? BaseOrtho : camZoom, zoom, 1f - Mathf.Exp(-6f * udt));
             cam.orthographicSize = camZoom;
-            fx.SetCameraBase(new Vector3(0f, camY, -10f));
+            camX = Mathf.Lerp(camX, 0f, 1f - Mathf.Exp(-4f * udt)); // eases out of the menu close-up
+            fx.SetCameraBase(new Vector3(camX, camY, -10f));
             Audio.SetMusicPitch(1f + Mathf.InverseLerp(8.5f, 16f, speed) * 0.05f);
 
             runner.Animate(dt);
@@ -852,7 +869,7 @@ namespace Ninjazon.Game
                 if (e.prompt == Prompt.Jump && e.kind == EntKind.Marker && !runner.Grounded) continue;
                 activePrompt = e.prompt;
                 promptLane = e.openLane;
-                tutorial.Present(e.prompt, runner.Lane > promptLane);
+                tutorial.Present(e.prompt, runner.Lane > promptLane, e.kind == EntKind.Marker);
                 Audio.Play("tick", 0.8f, 0.8f);
                 return;
             }
@@ -892,6 +909,7 @@ namespace Ninjazon.Game
                 state = State.Continue;
                 continueTimer = 5f;
                 continueScreen.Setup(cost, Profile.Data.credits + runCredits);
+                hud.Hide(); // the offer is the only thing on screen
                 continueScreen.Show();
                 Audio.SetMuffled(true);
             }
@@ -918,6 +936,7 @@ namespace Ninjazon.Game
             if (cost - fromRun > 0 && !Profile.TrySpend(cost - fromRun)) { runCredits += fromRun; return; }
             continuesUsed++;
             continueScreen.Hide();
+            hud.Show();
             pips = maxPips;
             hud.SetPips(pips, maxPips);
             runner.ResetTo(runner.FeetY);

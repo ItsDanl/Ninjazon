@@ -56,13 +56,15 @@ namespace Ninjazon.Game
     /// </summary>
     public sealed class World : MonoBehaviour
     {
-        private const float RoofArtHeight = 645f / Art.WorldPpu;    // 5.86 units
-        private const float RoofFeetPivot = 0.392f;                 // front-lane feet row inside the roof art
+        private const float RoofArtHeight = 147f / Art.PixelPpu;    // 5.88 units (roof_lanes is 147 px tall)
+        private const float RoofFeetPivot = 58f / 147f;            // front-lane feet row (89 px from the top)
         public const float LaneSpacing = 1.1f;
         public const int LaneCount = 3;
 
         public static float LaneY(float lane) => lane * LaneSpacing;
-        public static float LaneScale(float lane) => 1f - 0.07f * lane;
+        // Depth cues: farther lanes are smaller and dimmer (back lane = 80% size).
+        public static float LaneScale(float lane) => 1f - 0.1f * lane;
+        public static Color LaneTint(float lane) => Color.Lerp(Color.white, new Color(0.74f, 0.74f, 0.9f), lane * 0.5f);
         public static int LaneOrder(int lane) => 30 - Mathf.Clamp(lane, 0, 2) * 10;
 
         /// <summary>
@@ -73,7 +75,7 @@ namespace Ninjazon.Game
         {
             foreach (var r in Roofs)
                 for (var i = 0; i < r.laneBands.Length; i++)
-                    r.laneBands[i].color = Palette.Cyan.WithAlpha(0.13f * Mathf.Clamp01(1f - Mathf.Abs(laneVisual - i)));
+                    r.laneBands[i].color = Palette.Cyan.WithAlpha(0.2f * Mathf.Clamp01(1f - Mathf.Abs(laneVisual - i)));
         }
 
         public readonly List<Roof> Roofs = new();
@@ -113,6 +115,7 @@ namespace Ninjazon.Game
         };
         private int district;
         private float moodBlend = 1f;
+        private float splashClock;
         private Color fogFrom, fogTo, skyFrom, skyTo, rainFrom, rainTo;
         private readonly List<SpriteRenderer> skyRenderers = new();
         private readonly List<SpriteRenderer> rainRenderers = new();
@@ -172,9 +175,10 @@ namespace Ninjazon.Game
         // ---------------------------------------------------------- backdrop --
         private void BuildParallax()
         {
+            // Warped City backdrop: night sky, far skyline, near towers behind the roofs.
             var layers = new[] { "Art/sky_far", "Art/sky_mid", "Art/sky_near" };
-            var ppus = new[] { 88f, 110f, 110f };
-            var bottoms = new[] { -5.8f, -4.2f, -4.6f };
+            var ppus = new[] { 20f, 20f, Art.PixelPpu };
+            var bottoms = new[] { -6.2f, -2.2f, -4.4f };
             var orders = new[] { -100, -90, -80 };
             for (var l = 0; l < 3; l++)
             {
@@ -187,8 +191,8 @@ namespace Ninjazon.Game
                     var sr = go.AddComponent<SpriteRenderer>();
                     sr.sprite = sprite;
                     sr.sortingOrder = orders[l];
-                    // Distant layers are darker/bluer = atmospheric depth.
-                    sr.color = l == 0 ? new Color(0.85f, 0.85f, 1f) : l == 1 ? new Color(0.8f, 0.78f, 0.95f) : new Color(0.92f, 0.9f, 1f);
+                    // Distant layers are darker = atmospheric depth.
+                    sr.color = l == 0 ? Color.white : l == 1 ? new Color(0.8f, 0.78f, 0.95f) : new Color(0.85f, 0.85f, 0.95f);
                     go.transform.position = new Vector3(-14f + i * parallaxWidth[l], bottoms[l], 0f);
                     parallax[l].Add(go.transform);
                     if (l < 2) skyRenderers.Add(sr);
@@ -328,6 +332,7 @@ namespace Ninjazon.Game
                 if (e.kind == EntKind.Drone)
                 {
                     e.phase += dt;
+                    e.main.sprite = DroneFrame(Mathf.FloorToInt(e.phase * 12f));
                     e.y = e.baseY + Mathf.Sin(e.phase * 3.2f) * 0.15f;
                 }
                 else if (e.kind == EntKind.Coin && !e.dead)
@@ -351,6 +356,9 @@ namespace Ninjazon.Game
                         e.beams[b].color = Palette.Magenta.WithAlpha(flicker);
                     }
                 }
+                // Hazard floor marks pulse so they read as live warnings.
+                if (e.IsHazard && e.shadow != null)
+                    e.shadow.color = e.shadow.color.WithAlpha(0.7f + 0.3f * Mathf.Sin(time * 7f + e.x));
                 if (!e.dead) PlaceEnt(e);
                 if (e.x < LeftEdge - 4f)
                 {
@@ -359,6 +367,21 @@ namespace Ninjazon.Game
                 }
             }
             Fill();
+            RainSplashes(dx, dt);
+        }
+
+        /// <summary>Rain hitting the roofs: small splashes at random spots on screen.</summary>
+        private void RainSplashes(float dx, float dt)
+        {
+            splashClock -= dt;
+            if (splashClock > 0f) return;
+            splashClock = 0.06f;
+            var x = Random.Range(LeftEdge, RightEdge);
+            var roof = RoofUnder(x);
+            if (roof == null) return;
+            var lane = Random.Range(0f, LaneCount - 1f);
+            fx.Flipbook("splash", new Vector3(x, roof.top + LaneY(lane), 0f), new Color(0.7f, 0.75f, 1f, 0.6f),
+                0.45f * LaneScale(lane), 0.22f, 12, true, Vector3.left * (dt > 0f ? dx / dt : 0f));
         }
 
         public void PlaceEnt(Ent e)
@@ -419,6 +442,8 @@ namespace Ninjazon.Game
         {
             e.dead = true;
             if (e.root != null) e.root.gameObject.SetActive(false);
+            // The shadow/lane pad is a separate object: hide it too, or it stays painted on the floor.
+            if (e.shadow != null) e.shadow.gameObject.SetActive(false);
         }
 
         /// <summary>Moves a pickup into another lane without visibly jumping (magnet).</summary>
@@ -652,8 +677,8 @@ namespace Ninjazon.Game
             r.facade.transform.localPosition = new Vector3(0f, -below + 0.02f, 0f);
             var capTop = RoofArtHeight * (1f - RoofFeetPivot) - 0.15f;
             r.capLeft.transform.localPosition = new Vector3(0f, capTop, 0f);
-            r.capLeft.size = new Vector2(0.3f, 18f);
-            r.capRight.size = new Vector2(0.3f, 18f);
+            r.capLeft.size = new Vector2(0.16f, 18f);
+            r.capRight.size = new Vector2(0.16f, 18f);
             SizeRoof(r);
             Roofs.Add(r);
             return r;
@@ -689,18 +714,17 @@ namespace Ninjazon.Game
         {
             var r = new Roof { root = new GameObject("Roof").transform };
             r.root.SetParent(roofRoot, false);
-            r.floor = TiledChild(r.root, "Floor", Art.Get("Art/roof_lanes", Art.WorldPpu, new Vector2(0f, RoofFeetPivot)), -20);
-            r.facade = TiledChild(r.root, "Facade", Art.Get("Art/facade", 64f, new Vector2(0f, 1f)), -22);
-            r.facade.color = new Color(0.8f, 0.8f, 0.95f);
-            r.capLeft = TiledChild(r.root, "CapL", Art.Get("Art/edge_cap", 32f, new Vector2(0f, 1f)), -19);
-            r.capRight = TiledChild(r.root, "CapR", Art.Get("Art/edge_cap", 32f, new Vector2(1f, 1f)), -19);
+            r.floor = TiledChild(r.root, "Floor", Art.Get("Art/roof_lanes", Art.PixelPpu, new Vector2(0f, RoofFeetPivot)), -20);
+            r.facade = TiledChild(r.root, "Facade", Art.Get("Art/facade", Art.PixelPpu, new Vector2(0f, 1f)), -22);
+            r.facade.color = new Color(0.75f, 0.75f, 0.85f);
+            r.capLeft = TiledChild(r.root, "CapL", Art.Get("Art/edge_cap", Art.PixelPpu, new Vector2(0f, 1f)), -19);
+            r.capRight = TiledChild(r.root, "CapR", Art.Get("Art/edge_cap", Art.PixelPpu, new Vector2(1f, 1f)), -19);
             r.capRight.flipX = true;
             // Dashed neon lines painted between the lanes.
             r.laneLines = new SpriteRenderer[2];
             for (var i = 0; i < 2; i++)
             {
-                r.laneLines[i] = TiledChild(r.root, "LaneLine" + i, Art.Get("Art/lane_dash", 16f, new Vector2(0f, 0f)), -18);
-                r.laneLines[i].color = Palette.Cyan.WithAlpha(0.3f);
+                r.laneLines[i] = TiledChild(r.root, "LaneLine" + i, Art.Get("Art/lane_dash", Art.PixelPpu, new Vector2(0f, 0f)), -18);
             }
             r.laneBands = new SpriteRenderer[LaneCount];
             for (var i = 0; i < LaneCount; i++)
@@ -750,15 +774,24 @@ namespace Ninjazon.Game
                 var shadowGo = new GameObject(kind + "Shadow");
                 shadowGo.transform.SetParent(entRoot, false);
                 ent.shadow = shadowGo.AddComponent<SpriteRenderer>();
-                // Hazards get a coloured "danger plate" glowing on their lane's floor,
-                // so you can tell at a glance which lane they block. Pickups get a soft shadow.
+                // Hazards stand on a crisp outlined "lane pad" painted on their lane's floor,
+                // so you can tell at a glance which lane they block: amber = jump it,
+                // red = get out of the lane (or dash through a drone). Pickups get a soft shadow.
                 var danger = kind is EntKind.Barricade or EntKind.Laser or EntKind.Crate or EntKind.Drone;
-                ent.shadow.sprite = Art.Get(danger ? "FX/glow" : "FX/soft_dot", 100f);
-                ent.shadow.color = danger
-                    ? (kind == EntKind.Laser || kind == EntKind.Drone ? Palette.Magenta : Palette.Amber).WithAlpha(0.55f)
-                    : new Color(0f, 0f, 0.05f, kind is EntKind.Coin ? 0.25f : 0.5f);
-                var size = kind switch { EntKind.Crate => 3.4f, EntKind.Laser => 3.0f, EntKind.Coin => 0.9f, _ => 2.2f };
-                ent.shadow.transform.localScale = new Vector3(size, size * (danger ? 0.3f : 0.22f), 1f);
+                if (danger)
+                {
+                    ent.shadow.sprite = Art.Get("Art/lane_pad", Art.PixelPpu);
+                    ent.shadow.color = kind is EntKind.Laser or EntKind.Drone ? Palette.Red : Palette.Amber;
+                    var width = kind switch { EntKind.Crate => 1.0f, EntKind.Barricade => 0.95f, EntKind.Laser => 0.95f, _ => 0.8f };
+                    ent.shadow.transform.localScale = new Vector3(width, 1f, 1f);
+                }
+                else
+                {
+                    ent.shadow.sprite = Art.Get("FX/soft_dot", 100f);
+                    ent.shadow.color = new Color(0f, 0f, 0.05f, 0.55f); // grounds pickups in their lane
+                    var size = kind == EntKind.Coin ? 0.9f : 2.2f;
+                    ent.shadow.transform.localScale = new Vector3(size, size * 0.22f, 1f);
+                }
             }
             return ent;
         }
@@ -778,6 +811,7 @@ namespace Ninjazon.Game
             e.group.sortingOrder = LaneOrder(e.lane) + (e.IsPickup ? 2 : 0);
             var s = LaneScale(e.lane);
             e.root.localScale = new Vector3(s, s, 1f);
+            if (e.IsHazard) e.main.color = LaneTint(e.lane);
             if (e.shadow != null) e.shadow.sortingOrder = LaneOrder(e.lane) - 1;
         }
 
@@ -811,9 +845,8 @@ namespace Ninjazon.Game
         public Ent AddBarricade(float x, float top, int lane)
         {
             var e = Take(EntKind.Barricade);
-            e.main.sprite = Art.Atlas(Art.AtlasItem.Barricade, new Vector2(0.5f, 0.02f), 262f);
-            e.main.color = Color.white;
-            return Register(e, x, top, 0.9f, 0.82f, lane);
+            e.main.sprite = Art.Get("Art/barricade", 50f, new Vector2(0.5f, 0.02f));
+            return Register(e, x, top, 1.5f, 0.75f, lane);
         }
 
         /// <summary>
@@ -827,7 +860,7 @@ namespace Ninjazon.Game
             if (e.beams == null)
             {
                 // Built once per pooled object: two posts, four beams and a soft glow.
-                e.main.sprite = Art.Get("Art/laser_post", 110f, new Vector2(0.5f, 0f));
+                e.main.sprite = Art.Get("Art/laser_post", Art.PixelPpu, new Vector2(0.5f, 0f));
                 e.main.transform.localPosition = new Vector3(-0.62f, 0f, 0f);
                 var post2 = AddSprite(e.root, "Post2", e.main.sprite, 6);
                 post2.transform.localPosition = new Vector3(0.62f, 0f, 0f);
@@ -850,24 +883,25 @@ namespace Ninjazon.Game
         public Ent AddCrate(float x, float bottom, int lane)
         {
             var e = Take(EntKind.Crate);
-            e.main.sprite = Art.Atlas(Art.AtlasItem.Crate, new Vector2(0.5f, 0.03f), 190f);
-            return Register(e, x, bottom, 1.9f, 1.35f, lane);
+            e.main.sprite = Art.Get("Art/crate", 50f, new Vector2(0.5f, 0.02f));
+            return Register(e, x, bottom, 1.6f, 1.6f, lane);
         }
 
         public Ent AddDrone(float x, float bottom, int lane)
         {
             var e = Take(EntKind.Drone);
-            e.main.sprite = Art.Atlas(Art.AtlasItem.Drone, new Vector2(0.5f, 0.6f), 270f);
+            e.main.sprite = DroneFrame(0);
             e.main.transform.localPosition = new Vector3(0f, 0.35f, 0f);
             return Register(e, x, bottom, 1.05f, 0.75f, lane);
         }
 
+        /// <summary>The drone's 4-frame hover animation (Warped City sprite), looped.</summary>
+        private static Sprite DroneFrame(int i) => Art.Get("Art/drone_" + (i & 3), 38f, new Vector2(0.5f, 0.6f));
+
         public Ent AddCoin(float x, float y, int lane)
         {
             var e = Take(EntKind.Coin);
-            // Big enough (and bright enough) to pick out from the amber roof lamps at speed.
-            e.main.sprite = Art.Atlas(Art.AtlasItem.Credit, new Vector2(0.5f, 0.5f), 290f);
-            e.main.color = Color.white;
+            e.main.sprite = Art.Get("Art/coin", Art.PixelPpu);
             e.main.transform.localPosition = new Vector3(0f, 0.3f, 0f);
             return Register(e, x, y, 0.75f, 0.75f, lane);
         }
@@ -875,7 +909,7 @@ namespace Ninjazon.Game
         public Ent AddChip(float x, float y, int lane)
         {
             var e = Take(EntKind.Chip);
-            e.main.sprite = Art.Atlas(Art.AtlasItem.Chip, new Vector2(0.5f, 0.5f), 330f);
+            e.main.sprite = Art.Get("Art/chip", Art.PixelPpu);
             e.main.transform.localPosition = new Vector3(0f, 0.4f, 0f);
             if (e.glow == null)
             {
@@ -891,7 +925,7 @@ namespace Ninjazon.Game
             var e = Take(EntKind.Power);
             e.power = kind;
             var c = PowerColor(kind);
-            e.main.sprite = Art.Get("Art/capsule", 110f);
+            e.main.sprite = Art.Get("Art/capsule", Art.PixelPpu);
             e.main.transform.localPosition = new Vector3(0f, 0.4f, 0f);
             e.main.color = c;
             if (e.icon == null)
